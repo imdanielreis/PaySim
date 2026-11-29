@@ -65,8 +65,7 @@ public class TransactionIngestor {
         return transactions;
     }
 
-    private Transaction parseToTransactionItem(String[] fields) {
-
+    public static Transaction parseToTransactionItem(String[] fields) {
         return new Transaction(
                 Integer.parseInt(fields[0]),
                 validateParseType(fields[1]),

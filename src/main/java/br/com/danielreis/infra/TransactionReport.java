@@ -12,7 +12,6 @@ import java.util.stream.Stream;
 
 public class TransactionReport {
 
-
     public StatisticsReport generateReportWithFile(String fileName)  {
 
         Path path = Path.of("data", fileName).toAbsolutePath();

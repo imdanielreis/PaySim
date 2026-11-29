@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.*;
+import java.util.concurrent.Semaphore;
 
 public class Main {
 
@@ -23,7 +24,7 @@ public class Main {
 
     private static final String correctFile = "PS_20174392719_1491204439457_log.csv";
     private static final String brokenFile = "paysim_with_bad_data.csv";
-    private static final long totalNumberLines = 6362620;
+    private static final int LIMIT = 6_362620;
 
     static void main(String[] args) {
         try {
@@ -91,7 +92,7 @@ public class Main {
 //            TransactionIngestor streamIngestor = new TransactionIngestor();
 //
 //            List<Transaction> correctedTransactions = streamIngestor
-//                    .getListTransactionsForFileWithStream(correctFile, totalNumberLines);
+//                    .getListTransactionsForFileWithStream(correctFile, LIMIT);
 //
 //            correctedTransactions.forEach(System.out::println);
 //
@@ -118,7 +119,7 @@ public class Main {
 //            long initStream = System.nanoTime();
 //
 //            List<Transaction> listTransactionsForFile = transactionIngestorStream
-//                    .getListTransactionsForFileWithStream(correctFile, totalNumberLines);
+//                    .getListTransactionsForFileWithStream(correctFile, LIMIT);
 //
 //            long finishStream = System.nanoTime();
 //            double secStream = (finishStream - initStream) / 1_000_000_000.0;
@@ -216,23 +217,41 @@ public class Main {
 //            IO.println("------------------ SQL Create Transactions ------------------");
 //            IO.println("------------------            END           ------------------");
 
-            IO.println("------------------              Begin            ------------------");
-            IO.println("------------------ SQL Batch Create Transactions ------------------");
+            IO.println("------------------                         Begin                       ------------------");
+            IO.println("------------------ SQL Batch and Create Transactions With Real Threads ------------------");
 
             var batchTransactionSQLRepository = new TransactionSQLRepository();
             EfficientTransactionIngestor efficientTransactionIngestor = new EfficientTransactionIngestor();
-            final int LIMIT = 6_362620;
-            long startBatchIngestor = System.nanoTime();
+
+            long timeStartProcessRealThreads = System.nanoTime();
             efficientTransactionIngestor
-                    .getListTransactionsForFileWithBatch(correctFile,
+                    .readStreamBatchRealThreads(correctFile,
                             LIMIT,
                             batchTransactionSQLRepository::saveAll);
 
-            long batchNs = System.nanoTime() - startBatchIngestor;
-            System.out.printf("Inserção de %s transações, em: %,.2f s%n", LIMIT,  batchNs / 1_000_000_000.0);
+            long timeWithProcessRealThreads = System.nanoTime() - timeStartProcessRealThreads;
+            System.out.printf("Inserção de %s transações, em: %,.2f s%n", LIMIT,  timeWithProcessRealThreads / 1_000_000_000.0);
 
-            IO.println("------------------ SQL Batch Create Transactions ------------------");
-            IO.println("------------------               END             ------------------");
+            IO.println("------------------ SQL Batch and Create Transactions With Real Threads ------------------");
+            IO.println("------------------                          END                        ------------------");
+
+//            IO.println("------------------                           Begin                        ------------------");
+//            IO.println("------------------ SQL Batch and Create Transactions With Virtual Threads ------------------");
+//
+//            var virtualThreadsBatchTransactionSQLRepository = new TransactionSQLRepository();
+//            EfficientTransactionIngestor efficientTransactionIngestorVirtualThread = new EfficientTransactionIngestor();
+//
+//            long timeStartProcessVirtualThreads = System.nanoTime();
+//            efficientTransactionIngestorVirtualThread
+//                    .readStreamBatchVirtualThreads(correctFile,
+//                            LIMIT,
+//                            virtualThreadsBatchTransactionSQLRepository::saveAll);
+//
+//            long timeWithProcessVirtualThreads = System.nanoTime() - timeStartProcessVirtualThreads;
+//            System.out.printf("Inserção de %s transações, em: %,.2f s%n", LIMIT,  timeWithProcessVirtualThreads / 1_000_000_000.0);
+//
+//            IO.println("------------------ SQL Batch and Create Transactions With Virtual Threads ------------------");
+//            IO.println("------------------                            END                         ------------------");
 //
 //            IO.println("------------------      Begin       ------------------");
 //            IO.println("------------------ SQL Find by name ------------------");
