@@ -1,36 +1,117 @@
-# 🏦 Zenón Bank - Projeto Prático: Fundamentos Java
+[🇺🇸 English](README.md) | [🇧🇷 Português](README-pt.md)
 
-Bem-vindo ao repositório base do projeto prático da disciplina de Fundamentos Java. Este projeto simula o backend de uma fintech fictícia, o **Zenón Bank**, onde você aplicará conceitos desde manipulação de tipos básicos até processamento de alta performance e concorrência.
+# PaySim — Java Performance & Fraud Lab
 
-## 📋 Sobre o Projeto
+> Postgraduate Java (JDK 25+) benchmark lab focused on **high-volume CSV ingestion (6.36M records)**, **in-memory data structures**, **JDBC/MySQL persistence**, and **concurrency with Platform Threads vs. Virtual Threads**, powered by the PaySim dataset.
 
-O objetivo é consolidar os conhecimentos adquiridos em aula através de um cenário realista. Você lidará com:
-* Modelagem de dados com **Records**.
-* API de Collections e Streams.
-* Manipulação de I/O de arquivos grandes.
-* Tratamento de Exceções.
-* Integração com Banco de Dados.
-* Concorrência e Paralelismo.
+---
 
-Siga o passo a passo do quadro de atividades (Trello) do projeto prático dessa disciplina, disponível nos vídeos de projeto prático da disciplina.
+## Dataset Setup
 
-## 📦 Requisitos
+The full PaySim dataset is not committed to this repository due to its size (~470 MB / 6,362,620 rows).
 
-* **Git e GitHub**: para controle de versões e portifólio de repositórios.
-* **Java JDK**: 25 (LTS).
-* **IDE**: IntelliJ IDEA ou Eclipse.
-* **Docker e Docker Compose**: Para a tarefa de Banco de Dados.
+1. Download the dataset from Kaggle: **[PaySim1 Synthetic Financial Datasets For Fraud Detection](https://www.kaggle.com/datasets/ealaxi/paysim1)**
+2. Extract `PS_20174392719_1491204439457_log.csv` into the `data/` directory:
+   ```text
+   data/PS_20174392719_1491204439457_log.csv
+   ```
+3. Note on `.gitignore`: only `data/PS_20174392719_1491204439457_log.csv` is ignored. The sample file `data/paysim_with_bad_data.csv` (used to validate malformed-row handling) remains tracked in Git.
 
+---
 
-## 📦 Alguns números
+## Prerequisites
 
-* **Teste de leitura com Stream das 6,362,620 de transações**: mediana de 3,055 s
-* **Teste de leitura com While das 6,362,620 de transações**: mediana de 2,8515 s
+- **Java JDK 25+** (Virtual Threads, Records, `HashMap.newHashMap`).
+- **Docker & Docker Compose** (only required for MySQL benchmarks; CSV, Collections, and simulated-I/O concurrency benchmarks run without a database).
+- **Gradle Wrapper** (`./gradlew` included in the repository).
 
-Com quatro medições:
-Versão	Tempos em ordem crescente (s)	Mediana
-while	2,772 · 2,831 · 2,872 · 2,874	2,8515 s
-Stream	2,937 · 3,055 · 3,055 · 3,146	3,055 s
+---
 
+## Starting the MySQL Container (Docker)
 
-Nessas medições, o while levou **203,5** ms a menos na mediana, uma redução de **6,7%** em relação à Stream.
+Start MySQL 9 from the repository root:
+
+```bash
+docker compose up -d
+```
+
+Verify the container is running:
+
+```bash
+docker ps
+```
+
+Create the `transactions` table (optional if you use the **"Criar Tabela & Índice"** button in the web UI):
+
+```bash
+docker exec -i $(docker compose ps -q db.paysim) mysql -uroot -psenha123 paysim < script.sql
+```
+
+> **Performance note:** `script.sql` intentionally ships without an index on `name_orig`. Using the **"Criar Tabela & Índice"** button in the web UI creates `idx_transactions_name_orig` to avoid full table scans on `findByName`.
+
+---
+
+## Running the Web Benchmark UI
+
+Run the application from the repository root:
+
+```bash
+./gradlew run
+```
+
+Open in your browser:
+
+```text
+http://localhost:8080
+```
+
+From the UI you can pick the transaction volume (`1,000` up to `6,362,620`) and run each comparison interactively:
+
+1. **CSV Reading**: `while (BufferedReader)` vs. `Stream` vs. `Parallel Stream`
+2. **In-Memory Structures**: `ArrayList` vs. `LinkedList` vs. `HashMap`
+3. **JDBC Connection**: Direct (`DriverManager`) vs. Connection Pool
+4. **SQL Insertion**: Single-row (`1 by 1`) vs. Batch (`executeBatch` + `rewriteBatchedStatements=true`)
+5. **Concurrency**: Sequential Flow vs. `Platform Threads` vs. `Virtual Threads` + `Semaphore`
+
+### Running via Console (headless)
+
+To run the in-memory/CSV benchmarks directly in the terminal with a custom row limit:
+
+```bash
+./gradlew -q run -PmainClass=dev.imdanielreis.paysim.benchmark.ConsoleBenchmarkRunner --args="100000"
+```
+
+---
+
+## Reference Results (100,000 transactions)
+
+Measured locally on JDK 26 (`ConsoleBenchmarkRunner 100000`):
+
+| Category | Approach | Duration | Throughput |
+| :--- | :--- | ---: | ---: |
+| **CSV Read** | Sequential `Stream` | 56.85 ms | 1,759,033 ops/s |
+| **CSV Read** | `while` (`BufferedReader`) | 117.43 ms | 851,598 ops/s |
+| **CSV Read** | `Files.lines().parallel()` | 759.61 ms | 131,646 ops/s |
+| **Lookup (200x worst-case)** | `HashMap` (build: 17.08 ms) | **0.05 ms** | 3,666,899 ops/s |
+| **Lookup (200x worst-case)** | `ArrayList` (build: 0.28 ms) | 291.77 ms | 685 ops/s |
+| **Lookup (200x worst-case)** | `LinkedList` (build: 2.30 ms) | 298.33 ms | 670 ops/s |
+| **Concurrency (40 batches, 12 ms I/O)** | **Virtual Threads** (`Semaphore=140`) | **34.67 ms** | 2,884,082 ops/s |
+| **Concurrency (40 batches, 12 ms I/O)** | Platform Threads (`Pool=10`) | 75.26 ms | 1,328,726 ops/s |
+| **Concurrency (40 batches, 12 ms I/O)** | Sequential Flow (1 thread) | 675.87 ms | 147,957 ops/s |
+
+---
+
+## Project Structure (`dev.imdanielreis.paysim`)
+
+- `model/` — Immutable records (`Transaction`, `StatisticsReport`, `BenchmarkResult`) and `TransactionType` enum.
+- `ingestor/` — `CsvTransactionIngestor` (`while`, `Stream`, `Parallel Stream`, and batched execution with sequential/platform/virtual threads).
+- `repository/` — `ArrayListTransactionRepository`, `LinkedListTransactionRepository`, and `MapTransactionRepository`.
+- `database/` — `DirectConnectionProvider`, `PooledConnectionProvider`, and `TransactionJdbcRepository` (single vs. batch insert).
+- `analysis/` — `FraudAnalyzer` for fraud summaries and top suspects.
+- `benchmark/` — `BenchmarkService` and `ConsoleBenchmarkRunner`.
+- `web/` + `resources/public/index.html` — Embedded `HttpServer` and lightweight interactive UI.
+
+## Deep-Dive Articles
+
+- [🇺🇸 Read the Medium post in English](MEDIUM_POST.md)
+- [🇧🇷 Leia o artigo do Medium em Português](MEDIUM_POST-pt.md)

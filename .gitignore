@@ -4,7 +4,7 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 .kotlin
-data/
+data/PS_20174392719_1491204439457_log.csv
 
 ### IntelliJ IDEA ###
 .idea/modules.xml

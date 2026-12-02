@@ -1,13 +1,15 @@
+name: imdanielreis.dev
+
 services:
-  db.frauds:
+  db.paysim:
     image: mysql:9
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: senha123
-      MYSQL_DATABASE: zenon_frauds
+      MYSQL_DATABASE: paysim
     ports:
       - "3306:3306"
     volumes:
-      - mysql.zenon.frauds:/var/lib/mysql
+      - mysql.paysim:/var/lib/mysql
 volumes:
-  mysql.zenon.frauds:
+  mysql.paysim:

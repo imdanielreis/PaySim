@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaySim — Java Performance Benchmark</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #273449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 60px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .badge.ok { border-color: rgba(34,197,94,0.45); color: #86efac; }
+    .badge.warn { border-color: rgba(245,158,11,0.45); color: #fde68a; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 24px;
+    }
+    label {
+      font-size: 0.88rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    select, button {
+      font-family: inherit;
+      font-size: 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+    }
+    select {
+      background: var(--bg);
+      color: var(--text);
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      transition: opacity 0.15s ease;
+    }
+    button:hover:not(:disabled) { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.danger {
+      background: rgba(239,68,68,0.16);
+      color: #fca5a5;
+      border: 1px solid rgba(239,68,68,0.4);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 1.08rem;
+    }
+    .card p {
+      margin: 4px 0 0;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .scope-note {
+      font-size: 0.8rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(56,189,248,0.08);
+      border: 1px solid rgba(56,189,248,0.25);
+      color: #bae6fd;
+    }
+    .scope-note.capped {
+      background: rgba(245,158,11,0.1);
+      border-color: rgba(245,158,11,0.35);
+      color: #fde68a;
+    }
+    .results {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .result-row {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .result-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+    .variant-name { font-weight: 600; }
+    .metric {
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .bar-track {
+      height: 8px;
+      background: var(--surface-alt);
+      border-radius: 999px;
+      margin: 7px 0;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+    .bar-fill.winner { background: var(--green); }
+    .bar-fill.slow { background: var(--amber); }
+    .result-meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .winner-pill {
+      color: #86efac;
+      font-weight: 600;
+    }
+    .error-box {
+      background: rgba(239,68,68,0.12);
+      border: 1px solid rgba(239,68,68,0.4);
+      color: #fecaca;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+    .db-actions {
+      margin-left: auto;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 540px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>PaySim — Benchmark Lab</h1>
+        <p class="subtitle">Comparativo prático de I/O, Collections, JDBC Pool, Batch e Virtual Threads em Java</p>
+      </div>
+      <div class="status-bar">
+        <span id="java-badge" class="badge">Java: ...</span>
+        <span id="csv-badge" class="badge">CSV: ...</span>
+        <span id="db-badge" class="badge">MySQL: ...</span>
+      </div>
+    </header>
+
+    <div class="controls">
+      <label>
+        Volume de transações:
+        <select id="limit-select" onchange="updateScopeNotes()">
+          <option value="1000">1.000 linhas</option>
+          <option value="10000" selected>10.000 linhas</option>
+          <option value="50000">50.000 linhas</option>
+          <option value="100000">100.000 linhas</option>
+          <option value="500000">500.000 linhas</option>
+          <option value="6362620">6.362.620 (dataset completo)</option>
+        </select>
+      </label>
+
+      <div class="db-actions">
+        <button class="secondary" onclick="dbAction('/api/db/setup')">Criar Tabela &amp; Índice</button>
+        <button class="danger" onclick="dbAction('/api/db/truncate')">Limpar Tabela (TRUNCATE)</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>1. Leitura de CSV: While vs Stream vs Parallel</h2>
+            <p>Compara leitura imperativa com pré-alocação vs Stream sequencial vs Parallel Stream.</p>
+          </div>
+          <button onclick="runBenchmark('csv-read', this)">Executar</button>
+        </div>
+        <div id="scope-csv-read" class="scope-note"></div>
+        <div id="results-csv-read" class="results"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>2. Estruturas em Memória: Listas vs HashMap</h2>
+            <p>Montagem e 200 buscas pelo último registro (pior caso): ArrayList vs LinkedList vs HashMap.</p>
+          </div>
+          <button onclick="runBenchmark('collections', this)">Executar</button>
+        </div>
+        <div id="scope-collections" class="scope-note"></div>
+        <div id="results-collections" class="results"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>3. Conexão JDBC: Direta vs Pool</h2>
+            <p>Custo de abrir/fechar conexão TCP a cada INSERT vs reutilizar conexões. Requer MySQL.</p>
+          </div>
+          <button class="db-only" onclick="runBenchmark('db-connection', this)">Executar</button>
+        </div>
+        <div id="scope-db-connection" class="scope-note"></div>
+        <div id="results-db-connection" class="results"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>4. Inserção SQL: Unitária (1 a 1) vs Batch</h2>
+            <p>Compara 1 round-trip + commit por linha vs executeBatch em lotes de 2.500. Requer MySQL.</p>
+          </div>
+          <button class="db-only" onclick="runBenchmark('db-insert', this)">Executar</button>
+        </div>
+        <div id="scope-db-insert" class="scope-note"></div>
+        <div id="results-db-insert" class="results"></div>
+      </section>
+
+      <section class="card" style="grid-column: 1 / -1;">
+        <div class="card-header">
+          <div>
+            <h2>5. Concorrência: Fluxo Sequencial vs Platform Threads vs Virtual Threads</h2>
+            <p>Mostra a diferença entre executar lotes 1 a 1, com pool fixo (10 threads) e com Virtual Threads + Semaphore.</p>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <select id="concurrency-mode" onchange="updateScopeNotes()">
+              <option value="false" selected>I/O Simulado (12ms/lote - sem MySQL)</option>
+              <option value="true">MySQL Real (Batch + Pool)</option>
+            </select>
+            <select id="semaphore-select" onchange="updateScopeNotes()" title="Limite do Semaphore e Pool JDBC">
+              <option value="20">Semaphore / Pool: 20</option>
+              <option value="50">Semaphore / Pool: 50</option>
+              <option value="80" selected>Semaphore / Pool: 80</option>
+              <option value="100">Semaphore / Pool: 100</option>
+              <option value="140">Semaphore / Pool: 140</option>
+              <option value="151">Semaphore / Pool: 151 (max MySQL)</option>
+            </select>
+            <button onclick="runBenchmark('concurrency', this)">Executar</button>
+          </div>
+        </div>
+        <div id="scope-concurrency" class="scope-note"></div>
+        <div id="results-concurrency" class="results"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let dbAvailable = false;
+    const SAFE_SINGLE_CAP = 2000;
+
+    function updateScopeNotes() {
+      const limit = Number(document.getElementById('limit-select').value);
+      const fmtLimit = limit.toLocaleString('pt-BR');
+
+      document.getElementById('scope-csv-read').textContent =
+        `Escopo: lerá ${fmtLimit} linhas do CSV em cada estratégia (seletor superior).`;
+
+      document.getElementById('scope-collections').textContent =
+        `Escopo: carregará ${fmtLimit} transações e fará 200 buscas pelo último item.`;
+
+      const useDb = document.getElementById('concurrency-mode').value === 'true';
+      const sem = Number(document.getElementById('semaphore-select').value);
+      const concEl = document.getElementById('scope-concurrency');
+      if (useDb && sem >= 151) {
+        concEl.className = 'scope-note capped';
+        concEl.textContent =
+          `⚠️ Pool de ${sem} conexões pode atingir o limite padrão do MySQL (max_connections=151) e falhar se houver outra conexão aberta.`;
+      } else {
+        concEl.className = 'scope-note';
+        concEl.textContent = useDb
+          ? `Escopo: gravará ${fmtLimit} linhas no MySQL em lotes de 2.500 (Pool JDBC & Semaphore = ${sem}).`
+          : `Escopo: simulará I/O de 12 ms/lote em ${fmtLimit} linhas (lotes de 2.500, Semaphore = ${sem}, sem MySQL).`;
+      }
+
+      const connEl = document.getElementById('scope-db-connection');
+      if (limit > SAFE_SINGLE_CAP) {
+        connEl.className = 'scope-note capped';
+        connEl.textContent =
+          `⚠️ Limite de segurança ativo (ignora os ${fmtLimit} do seletor): executará 2.000 inserts na Direta + 2.000 no Pool = 4.000 linhas no MySQL.`;
+      } else {
+        connEl.className = 'scope-note';
+        connEl.textContent =
+          `Escopo: executará ${fmtLimit} inserts na Direta + ${fmtLimit} no Pool = ${(limit * 2).toLocaleString('pt-BR')} linhas no MySQL.`;
+      }
+
+      const insertEl = document.getElementById('scope-db-insert');
+      if (limit > SAFE_SINGLE_CAP) {
+        insertEl.className = 'scope-note capped';
+        insertEl.textContent =
+          `⚠️ Unitária limitada a 2.000 linhas (para não travar); Batch usará todas as ${fmtLimit} linhas = ${(limit + SAFE_SINGLE_CAP).toLocaleString('pt-BR')} linhas no MySQL.`;
+      } else {
+        insertEl.className = 'scope-note';
+        insertEl.textContent =
+          `Escopo: Unitária (${fmtLimit}) + Batch (${fmtLimit}) = ${(limit * 2).toLocaleString('pt-BR')} linhas no MySQL.`;
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        document.getElementById('java-badge').textContent = `Java ${data.javaVersion}`;
+        document.getElementById('java-badge').className = 'badge ok';
+
+        const csvBadge = document.getElementById('csv-badge');
+        csvBadge.textContent = data.csvAvailable ? 'CSV: OK' : 'CSV: Não encontrado';
+        csvBadge.className = `badge ${data.csvAvailable ? 'ok' : 'warn'}`;
+
+        dbAvailable = data.dbAvailable;
+        const dbBadge = document.getElementById('db-badge');
+        dbBadge.textContent = dbAvailable
+          ? `MySQL: Online (${data.dbCount.toLocaleString('pt-BR')} linhas)`
+          : 'MySQL: Offline (rode docker compose up -d)';
+        dbBadge.className = `badge ${dbAvailable ? 'ok' : 'warn'}`;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function runBenchmark(type, btn) {
+      const container = document.getElementById(`results-${type}`);
+      const limit = Number(document.getElementById('limit-select').value);
+      const useDb = document.getElementById('concurrency-mode').value;
+      const concurrency = Number(document.getElementById('semaphore-select').value);
+
+      if ((type === 'db-connection' || type === 'db-insert' || (type === 'concurrency' && useDb === 'true')) && !dbAvailable) {
+        container.innerHTML = `<div class="error-box">MySQL está offline. Suba o container com <code>docker compose up -d</code> e clique em "Criar Tabela &amp; Índice".</div>`;
+        return;
+      }
+
+      btn.disabled = true;
+      const originalText = btn.textContent;
+      btn.textContent = 'Executando...';
+
+      const effectiveText = (type === 'db-connection' && limit > SAFE_SINGLE_CAP)
+        ? '2.000 ops por estratégia (limite de segurança)'
+        : `${limit.toLocaleString('pt-BR')} registros`;
+      container.innerHTML = `<div class="subtitle">Rodando benchmark com ${effectiveText}...</div>`;
+
+      try {
+        const res = await fetch(`/api/run?type=${encodeURIComponent(type)}&limit=${limit}&useDb=${useDb}&concurrency=${concurrency}`);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Erro ao executar benchmark');
+        }
+        renderResults(container, data);
+        refreshStatus();
+      } catch (e) {
+        const msg = e.message || '';
+        if (msg.includes("doesn't exist") || msg.includes('transactions')) {
+          container.innerHTML = `
+            <div class="error-box">
+              <div>${msg}</div>
+              <div style="margin-top:8px;">Clique em <strong>Criar Tabela &amp; Índice</strong> no topo da página ou crie agora:</div>
+              <button class="secondary" style="margin-top:8px;" onclick="createTableInline('${type}', this)">Criar Tabela &amp; Índice</button>
+            </div>`;
+        } else {
+          container.innerHTML = `<div class="error-box">${msg}</div>`;
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+    }
+
+    function renderResults(container, results) {
+      if (!results.length) return;
+      const sameVolume = new Set(results.map(r => r.itemsProcessed)).size === 1;
+      const maxMs = Math.max(...results.map(r => r.durationMs), 0.001);
+      const minMs = Math.min(...results.map(r => r.durationMs));
+      const maxTp = Math.max(...results.map(r => r.throughputPerSec), 0.001);
+      const minTp = Math.min(...results.map(r => r.throughputPerSec), 0.001);
+
+      container.innerHTML = results.map(r => {
+        let pct, isWinner, barClass, badgeText = '';
+
+        if (sameVolume) {
+          pct = Math.max(4, (r.durationMs / maxMs) * 100);
+          isWinner = r.durationMs === minMs;
+          const speedup = r.durationMs > 0 ? (maxMs / r.durationMs).toFixed(1) : '1.0';
+          barClass = isWinner ? 'winner' : (r.durationMs === maxMs && results.length > 1 ? 'slow' : '');
+          if (isWinner && results.length > 1) {
+            badgeText = `Mais rápido (${speedup}x vs pior)`;
+          }
+        } else {
+          pct = Math.max(4, (r.throughputPerSec / maxTp) * 100);
+          isWinner = r.throughputPerSec === maxTp;
+          const speedup = minTp > 0 ? (r.throughputPerSec / minTp).toFixed(1) : '1.0';
+          barClass = isWinner ? 'winner' : (r.throughputPerSec === minTp && results.length > 1 ? 'slow' : '');
+          if (isWinner && results.length > 1) {
+            badgeText = `Maior vazão (${speedup}x mais ops/s)`;
+          }
+        }
+
+        return `
+          <div class="result-row">
+            <div class="result-top">
+              <span class="variant-name">${r.variant}</span>
+              <span class="metric">${r.itemsProcessed.toLocaleString('pt-BR')} ops · ${formatDuration(r.durationMs)} (${Math.round(r.throughputPerSec).toLocaleString('pt-BR')} ops/s)</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill ${barClass}" style="width: ${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="result-meta">
+              <span>${r.details}</span>
+              ${badgeText ? `<span class="winner-pill">${badgeText}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function formatDuration(ms) {
+      if (ms < 1) return `${ms.toFixed(3)} ms`;
+      if (ms < 1000) return `${ms.toFixed(2)} ms`;
+      return `${(ms / 1000).toFixed(2)} s`;
+    }
+
+    async function createTableInline(type, btn) {
+      btn.disabled = true;
+      btn.textContent = 'Criando...';
+      try {
+        const res = await fetch('/api/db/setup', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        document.getElementById(`results-${type}`).innerHTML =
+          `<div class="scope-note">Tabela e índice criados com sucesso! Agora clique em <strong>Executar</strong>.</div>`;
+        refreshStatus();
+      } catch (e) {
+        alert('Erro: ' + e.message);
+        btn.disabled = false;
+        btn.textContent = 'Criar Tabela & Índice';
+      }
+    }
+
+    async function dbAction(endpoint) {
+      try {
+        const res = await fetch(endpoint, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        alert(data.message);
+        refreshStatus();
+      } catch (e) {
+        alert('Erro: ' + e.message);
+      }
+    }
+
+    updateScopeNotes();
+    refreshStatus();
+  </script>
+</body>
+</html>
