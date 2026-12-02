@@ -73,13 +73,15 @@ Na interface você pode escolher o volume de linhas (`1.000` até `6.362.620`) e
 4. **Inserção SQL**: Inserção Unitária (1 a 1) vs Batch (`executeBatch` + `rewriteBatchedStatements=true`)
 5. **Concorrência**: Fluxo Sequencial vs `Platform Threads` vs `Virtual Threads` + `Semaphore`
 
-### Executando via Console (sem interface web)
+### Executando via Console ou IDE (`Main.java`)
 
 Para rodar os benchmarks de memória/CSV direto no terminal passando o limite de linhas:
 
 ```bash
 ./gradlew -q run -PmainClass=dev.imdanielreis.paysim.benchmark.ConsoleBenchmarkRunner --args="100000"
 ```
+
+Ou abra [`Main.java`](src/main/java/dev/imdanielreis/paysim/Main.java) na sua IDE, descomente o bloco `// begin ... // end` desejado (`FraudAnalyzer`, leitura CSV, Collections, Pool JDBC, Batch, Virtual Threads ou Painel Web) e execute diretamente (ou via `./gradlew -q run -PmainClass=dev.imdanielreis.paysim.Main`).
 
 ---
 
@@ -103,6 +105,7 @@ Medições executadas localmente em JDK 26 (`ConsoleBenchmarkRunner 100000`):
 
 ## Estrutura do Projeto (`dev.imdanielreis.paysim`)
 
+- `Main.java` — Ponto de entrada experimental com blocos `// begin ... // end` para rodar cada rotina isoladamente na IDE.
 - `model/` — Records imutáveis (`Transaction`, `StatisticsReport`, `BenchmarkResult`) e enum `TransactionType`.
 - `ingestor/` — `CsvTransactionIngestor` (`while`, `Stream`, `Parallel Stream` e execução em lotes com fluxo sequencial, platform threads e virtual threads).
 - `repository/` — `ArrayListTransactionRepository`, `LinkedListTransactionRepository` e `MapTransactionRepository`.
