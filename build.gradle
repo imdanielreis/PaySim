@@ -25,9 +25,12 @@ dependencies {
 }
 
 application {
-    mainClass = 'dev.imdanielreis.paysim.web.WebBenchmarkApp'
+    mainClass = providers.gradleProperty('mainClass').orElse('dev.imdanielreis.paysim.web.WebBenchmarkApp')
 }
 
 test {
     useJUnitPlatform()
+    if (System.getenv('PAYSIM_TEST_PORT')) {
+        systemProperty 'paysim.mysql.port', System.getenv('PAYSIM_TEST_PORT')
+    }
 }
