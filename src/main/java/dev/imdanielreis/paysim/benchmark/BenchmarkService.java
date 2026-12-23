@@ -128,59 +128,60 @@ public class BenchmarkService {
         return BenchmarkResult.of(category, variant, rows.size(), ns, note + " · Última origem: " + last);
     }
 
-    /**
-     * 2. Comparação de estruturas em memória: ArrayList vs LinkedList vs HashMap.
-     * Mede tempo de construção + tempo de 200 buscas pelo último elemento (pior caso).
-     */
     public List<BenchmarkResult> runCollectionsBenchmark(int limit) throws IOException {
+        return runCollectionsBenchmark(limit, "last");
+    }
+
+    public List<BenchmarkResult> runCollectionsBenchmark(int limit, String target) throws IOException {
+        return runCollectionsBenchmark(limit, target, 200);
+    }
+
+    public List<BenchmarkResult> runCollectionsBenchmark(int limit, String target, int searches) throws IOException {
+        if (searches < 1 || searches > 200) throw new IllegalArgumentException("Escolha de 1 a 200 buscas");
         List<Transaction> baseData = ingestor.readWithWhile(csvPath, limit);
-        if (baseData.isEmpty()) {
-            throw new IllegalStateException("Dataset vazio.");
+        if (baseData.isEmpty()) throw new IllegalStateException("Dataset vazio.");
+        String targetName = switch (target) {
+            case "first" -> baseData.getFirst().nameOrig();
+            case "last" -> baseData.getLast().nameOrig();
+            case "missing" -> "__paysim_missing__";
+            default -> throw new IllegalArgumentException("Alvo inválido");
+        };
+        int position = 0;
+        for (Transaction tx : baseData) {
+            position++;
+            if (tx.nameOrig().equals(targetName)) break;
         }
-        String targetName = baseData.getLast().nameOrig();
-        int searchIterations = 200;
-
-        List<BenchmarkResult> results = new ArrayList<>();
-
-        results.add(measureCollection("ArrayList (busca O(n))",
-                () -> new ArrayListTransactionRepository(baseData), targetName, searchIterations,
-                "Vetor contíguo em memória; boa localidade de cache, mas scan linear"));
-
-        results.add(measureCollection("LinkedList (busca O(n))",
-                () -> new LinkedListTransactionRepository(baseData), targetName, searchIterations,
-                "Nós encadeados espalhados no heap; alto cache miss ao percorrer"));
-
-        results.add(measureCollection("HashMap (busca O(1))",
-                () -> new MapTransactionRepository(baseData), targetName, searchIterations,
-                "Indexado por nameOrig; construção mais custosa, busca quase instantânea"));
-
-        return results;
-    }
-
-    private BenchmarkResult measureCollection(
-            String variant,
-            java.util.function.Supplier<TransactionSearchRepository> builder,
-            String targetName,
-            int iterations,
-            String note
-    ) {
-        long buildStart = System.nanoTime();
-        TransactionSearchRepository repo = builder.get();
-        long buildNs = System.nanoTime() - buildStart;
-
-        long searchStart = System.nanoTime();
-        Optional<Transaction> found = Optional.empty();
-        for (int i = 0; i < iterations; i++) {
-            found = repo.findByName(targetName);
+        Optional<Transaction> expected = Optional.of(baseData.get(position - 1))
+                .filter(tx -> tx.nameOrig().equals(targetName));
+        if (target.equals("missing") && expected.isPresent()) {
+            throw new IllegalStateException("A chave de controle existe no arquivo");
         }
-        long searchNs = System.nanoTime() - searchStart;
-
-        String details = String.format(
-                "%s | Montagem: %.2f ms | %d buscas: %.2f ms (encontrado: %s)",
-                note, buildNs / 1_000_000.0, iterations, searchNs / 1_000_000.0, found.isPresent()
+        String note = (expected.isPresent() ? "Primeiro acerto na posição " + position : "Chave ausente")
+                + " de " + baseData.size() + " · " + searches + " consulta(s)";
+        return List.of(
+                measureCollection("ArrayList", () -> new ArrayListTransactionRepository(baseData), targetName, expected, note, searches),
+                measureCollection("LinkedList", () -> new LinkedListTransactionRepository(baseData), targetName, expected, note, searches),
+                measureCollection("HashMap", () -> new MapTransactionRepository(baseData), targetName, expected, note, searches)
         );
-        return BenchmarkResult.of("collections", variant, iterations, searchNs, details);
     }
+
+    private BenchmarkResult measureCollection(String variant,
+            java.util.function.Supplier<TransactionSearchRepository> builder,
+            String targetName, Optional<Transaction> expected, String note, int searches) {
+        long start = System.nanoTime();
+        var repo = builder.get();
+        long buildNs = System.nanoTime() - start;
+
+        start = System.nanoTime();
+        for (int i = 0; i < searches; i++) {
+            if (!repo.findByName(targetName).equals(expected)) {
+                throw new IllegalStateException("Resultado divergente em " + variant);
+            }
+        }
+        long searchNs = System.nanoTime() - start;
+        return BenchmarkResult.of("collections", variant, searches, searchNs, note).withSetup(buildNs);
+    }
+
 
     /**
      * 3. Comparação de conexão com banco: Direta (DriverManager) vs Pool.
