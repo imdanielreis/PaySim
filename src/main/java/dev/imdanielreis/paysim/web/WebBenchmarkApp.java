@@ -24,14 +24,13 @@ public class WebBenchmarkApp {
 
     public static void main(String[] args) throws IOException {
         BenchmarkService service = new BenchmarkService();
-        HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
 
         server.createContext("/", exchange -> handleIndex(exchange));
         server.createContext("/api/status", exchange -> handleStatus(exchange, service));
         server.createContext("/api/run", exchange -> handleRun(exchange, service));
         server.createContext("/api/db/setup", exchange -> handleDbSetup(exchange, service));
-        server.createContext("/api/db/truncate", exchange -> handleDbTruncate(exchange, service));
 
         server.start();
         System.out.println("PaySim Benchmark UI rodando em: http://localhost:" + PORT);
@@ -39,6 +38,11 @@ public class WebBenchmarkApp {
     }
 
     private static void handleIndex(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestURI().getPath().equals("/")) {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+            return;
+        }
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
             sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
             return;
@@ -85,18 +89,23 @@ public class WebBenchmarkApp {
         String type = params.getOrDefault("type", "");
         int limit = parseInt(params.get("limit"), 10_000);
         boolean useDb = Boolean.parseBoolean(params.getOrDefault("useDb", "false"));
-        int concurrency = parseInt(params.get("concurrency"), 80);
+        int concurrency = parseInt(params.get("concurrency"), 10);
 
         try {
+            if (limit < 1 || limit > 6_362_620) throw new IllegalArgumentException("Volume inválido");
             List<BenchmarkResult> results = switch (type) {
-                case "csv-read" -> service.runCsvReadBenchmark(limit);
-                case "collections" -> service.runCollectionsBenchmark(limit);
+                case "csv-read" -> "bad".equals(params.get("dataset"))
+                        ? service.runInvalidCsvBenchmark(limit) : service.runCsvReadBenchmark(limit);
+                case "collections" -> service.runCollectionsBenchmark(limit, params.getOrDefault("target", "last"), parseInt(params.get("searches"), 200));
                 case "db-connection" -> service.runConnectionBenchmark(limit);
-                case "db-insert" -> service.runInsertStrategyBenchmark(limit);
+                case "db-insert" -> "duplicate".equals(params.get("scenario"))
+                        ? service.runDuplicateBenchmark() : service.runInsertStrategyBenchmark(limit);
                 case "concurrency" -> service.runConcurrencyBenchmark(limit, useDb, concurrency);
                 default -> throw new IllegalArgumentException("Tipo de benchmark inválido: " + type);
             };
             sendJson(exchange, 200, toJsonArray(results));
+        } catch (IllegalArgumentException e) {
+            sendJson(exchange, 400, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
         } catch (Exception e) {
             e.printStackTrace();
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + "\"}");
@@ -104,18 +113,14 @@ public class WebBenchmarkApp {
     }
 
     private static void handleDbSetup(HttpExchange exchange, BenchmarkService service) throws IOException {
+        if (!exchange.getRequestMethod().equals("POST")) {
+            exchange.sendResponseHeaders(405, -1);
+            exchange.close();
+            return;
+        }
         try {
             service.setupDatabase();
             sendJson(exchange, 200, "{\"ok\":true,\"message\":\"Tabela e índice verificados com sucesso.\"}");
-        } catch (Exception e) {
-            sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
-        }
-    }
-
-    private static void handleDbTruncate(HttpExchange exchange, BenchmarkService service) throws IOException {
-        try {
-            service.truncateDatabase();
-            sendJson(exchange, 200, "{\"ok\":true,\"message\":\"Tabela transactions limpa.\"}");
         } catch (Exception e) {
             sendJson(exchange, 500, "{\"error\":\"" + escapeJson(e.getMessage()) + "\"}");
         }
@@ -127,11 +132,12 @@ public class WebBenchmarkApp {
             BenchmarkResult r = results.get(i);
             if (i > 0) sb.append(',');
             sb.append(String.format(Locale.US,
-                    "{\"category\":\"%s\",\"variant\":\"%s\",\"itemsProcessed\":%d,\"durationMs\":%.3f,\"throughputPerSec\":%.2f,\"details\":\"%s\"}",
+                    "{\"category\":\"%s\",\"variant\":\"%s\",\"itemsProcessed\":%d,\"durationMs\":%.6f,\"setupMs\":%.6f,\"throughputPerSec\":%.2f,\"details\":\"%s\"}",
                     escapeJson(r.category()),
                     escapeJson(r.variant()),
                     r.itemsProcessed(),
                     r.durationMs(),
+                    r.setupMs(),
                     r.throughputPerSec(),
                     escapeJson(r.details())
             ));

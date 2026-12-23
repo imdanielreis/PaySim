@@ -14,7 +14,7 @@ import java.util.Optional;
 public class TransactionJdbcRepository {
 
     public static final String DEFAULT_URL =
-            "jdbc:mysql://localhost:3306/paysim?allowPublicKeyRetrieval=true&useSSL=false"
+            "jdbc:mysql://localhost:" + Integer.getInteger("paysim.mysql.port", 3306) + "/paysim?allowPublicKeyRetrieval=true&useSSL=false"
             + "&rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048";
     public static final String DEFAULT_USER = "root";
     public static final String DEFAULT_PASSWORD = "senha123";
@@ -27,9 +27,15 @@ public class TransactionJdbcRepository {
             """;
 
     private final ConnectionProvider connectionProvider;
+    private final String insertSql;
 
     public TransactionJdbcRepository(ConnectionProvider connectionProvider) {
+        this(connectionProvider, "transactions");
+    }
+
+    TransactionJdbcRepository(ConnectionProvider connectionProvider, String table) {
         this.connectionProvider = connectionProvider;
+        this.insertSql = INSERT_SQL.replace("INSERT INTO transactions", "INSERT INTO " + table);
     }
 
     public boolean isDatabaseReachable() {
@@ -70,13 +76,6 @@ public class TransactionJdbcRepository {
         }
     }
 
-    public void truncate() throws SQLException {
-        try (Connection conn = connectionProvider.getConnection();
-             Statement st = conn.createStatement()) {
-            st.execute("TRUNCATE TABLE transactions");
-        }
-    }
-
     public long countAll() throws SQLException {
         try (Connection conn = connectionProvider.getConnection();
              Statement st = conn.createStatement();
@@ -90,7 +89,7 @@ public class TransactionJdbcRepository {
      */
     public void saveSingle(Transaction transaction) {
         try (Connection conn = connectionProvider.getConnection();
-             PreparedStatement ps = conn.prepareStatement(INSERT_SQL)) {
+             PreparedStatement ps = conn.prepareStatement(insertSql)) {
             bind(transaction, ps);
             ps.executeUpdate();
         } catch (SQLException e) {
@@ -106,9 +105,8 @@ public class TransactionJdbcRepository {
             return;
         }
         try (Connection conn = connectionProvider.getConnection()) {
-            boolean originalAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
-            try (PreparedStatement ps = conn.prepareStatement(INSERT_SQL)) {
+            try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
                 for (Transaction tx : transactions) {
                     bind(tx, ps);
                     ps.addBatch();
@@ -122,12 +120,8 @@ public class TransactionJdbcRepository {
                     e.addSuppressed(rollbackEx);
                 }
                 throw new RuntimeException("Erro ao executar batch insert: " + e.getMessage(), e);
-            } finally {
-                try {
-                    conn.setAutoCommit(originalAutoCommit);
-                } catch (SQLException ignored) {
-                }
             }
+            conn.setAutoCommit(true);
         } catch (SQLException e) {
             throw new RuntimeException("Erro de conexão no batch insert: " + e.getMessage(), e);
         }

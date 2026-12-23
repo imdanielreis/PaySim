@@ -1,6 +1,7 @@
 package dev.imdanielreis.paysim.benchmark;
 
 import dev.imdanielreis.paysim.database.ConnectionProvider;
+import dev.imdanielreis.paysim.database.BenchmarkTable;
 import dev.imdanielreis.paysim.database.DirectConnectionProvider;
 import dev.imdanielreis.paysim.database.PooledConnectionProvider;
 import dev.imdanielreis.paysim.database.TransactionJdbcRepository;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 public class BenchmarkService {
 
@@ -44,20 +46,12 @@ public class BenchmarkService {
     }
 
     public boolean isDatabaseAvailable() {
-        var direct = new DirectConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD
-        );
+        var direct = direct();
         return new TransactionJdbcRepository(direct).isDatabaseReachable();
     }
 
     public long getDatabaseCount() {
-        var direct = new DirectConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD
-        );
+        var direct = direct();
         try {
             return new TransactionJdbcRepository(direct).countAll();
         } catch (SQLException e) {
@@ -66,27 +60,14 @@ public class BenchmarkService {
     }
 
     public void setupDatabase() throws SQLException {
-        var direct = new DirectConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD
-        );
+        var direct = direct();
         var repo = new TransactionJdbcRepository(direct);
         repo.ensureSchemaAndIndex();
         try {
             repo.createOriginIndex();
-        } catch (SQLException ignored) {
-            // Índice já existe
+        } catch (SQLException e) {
+            if (e.getErrorCode() != 1061) throw e;
         }
-    }
-
-    public void truncateDatabase() throws SQLException {
-        var direct = new DirectConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD
-        );
-        new TransactionJdbcRepository(direct).truncate();
     }
 
     /**
@@ -182,96 +163,90 @@ public class BenchmarkService {
         return BenchmarkResult.of("collections", variant, searches, searchNs, note).withSetup(buildNs);
     }
 
+    private DirectConnectionProvider direct() {
+        return new DirectConnectionProvider(TransactionJdbcRepository.DEFAULT_URL,
+                TransactionJdbcRepository.DEFAULT_USER, TransactionJdbcRepository.DEFAULT_PASSWORD);
+    }
 
-    /**
-     * 3. Comparação de conexão com banco: Direta (DriverManager) vs Pool.
-     */
+    private PooledConnectionProvider pool(int size) throws SQLException {
+        return new PooledConnectionProvider(TransactionJdbcRepository.DEFAULT_URL,
+                TransactionJdbcRepository.DEFAULT_USER, TransactionJdbcRepository.DEFAULT_PASSWORD, size);
+    }
+
     public List<BenchmarkResult> runConnectionBenchmark(int operations) throws SQLException {
-        int ops = Math.min(operations, 2_000); // cap seguro para conexão direta não travar
-        List<Transaction> sample = loadOrFail(ops);
-        List<BenchmarkResult> results = new ArrayList<>();
+        var sample = loadOrFail(Math.min(operations, 2_000));
+        var direct = direct();
+        try (var table = new BenchmarkTable(direct)) {
+            var writer = table.writer(direct);
+            long start = System.nanoTime();
+            sample.forEach(writer::saveSingle);
+            var single = BenchmarkResult.of("db-connection", "Conexão direta", sample.size(),
+                    System.nanoTime() - start, "Uma conexão por INSERT");
+            table.checkAndReset(sample.size());
 
-        // Direta: abre conexão nova a cada saveSingle
-        ConnectionProvider direct = new DirectConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD
-        );
-        var directRepo = new TransactionJdbcRepository(direct);
-        long startDirect = System.nanoTime();
-        for (Transaction tx : sample) {
-            directRepo.saveSingle(tx);
-        }
-        long nsDirect = System.nanoTime() - startDirect;
-        results.add(BenchmarkResult.of(
-                "db-connection", "Conexão Direta (sem pool)", sample.size(), nsDirect,
-                "Abre e fecha " + sample.size() + " conexões TCP/MySQL via DriverManager"
-        ));
-
-        // Pool: reutiliza 10 conexões abertas
-        try (ConnectionProvider pooled = new PooledConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD,
-                10
-        )) {
-            var pooledRepo = new TransactionJdbcRepository(pooled);
-            long startPool = System.nanoTime();
-            for (Transaction tx : sample) {
-                pooledRepo.saveSingle(tx);
+            long setup = System.nanoTime();
+            try (var pooled = pool(10)) {
+                long setupNs = System.nanoTime() - setup;
+                var reused = table.writer(pooled);
+                start = System.nanoTime();
+                sample.forEach(reused::saveSingle);
+                var result = BenchmarkResult.of("db-connection", "Pool JDBC", sample.size(),
+                        System.nanoTime() - start, "10 conexões pré-abertas, INSERTs sequenciais").withSetup(setupNs);
+                table.checkAndReset(sample.size());
+                return List.of(single, result);
             }
-            long nsPool = System.nanoTime() - startPool;
-            results.add(BenchmarkResult.of(
-                    "db-connection", "Pool de Conexões (10 conexões)", sample.size(), nsPool,
-                    "Reutiliza conexões pré-abertas; elimina handshake TCP/auth por insert"
-            ));
         }
-
-        return results;
     }
 
-    /**
-     * 4. Comparação de tipo de inserção SQL: Unitário (1 a 1) vs Batch.
-     */
     public List<BenchmarkResult> runInsertStrategyBenchmark(int limit) throws SQLException {
-        int singleLimit = Math.min(limit, 2_000);
-        List<Transaction> singleSample = loadOrFail(singleLimit);
-        List<Transaction> batchSample = loadOrFail(limit);
-        List<BenchmarkResult> results = new ArrayList<>();
+        var sample = loadOrFail(Math.min(limit, 2_000));
+        try (var table = new BenchmarkTable(direct()); var pooled = pool(10)) {
+            var repo = table.writer(pooled);
+            long start = System.nanoTime();
+            sample.forEach(repo::saveSingle);
+            var single = BenchmarkResult.of("db-insert", "Inserção unitária", sample.size(),
+                    System.nanoTime() - start, "Um commit por linha");
+            table.checkAndReset(sample.size());
 
-        try (ConnectionProvider pooled = new PooledConnectionProvider(
-                TransactionJdbcRepository.DEFAULT_URL,
-                TransactionJdbcRepository.DEFAULT_USER,
-                TransactionJdbcRepository.DEFAULT_PASSWORD,
-                10
-        )) {
-            var repo = new TransactionJdbcRepository(pooled);
-
-            long startSingle = System.nanoTime();
-            for (Transaction tx : singleSample) {
-                repo.saveSingle(tx);
-            }
-            long nsSingle = System.nanoTime() - startSingle;
-            results.add(BenchmarkResult.of(
-                    "db-insert", "Inserção Unitária (1 a 1)", singleSample.size(), nsSingle,
-                    "1 round-trip + 1 commit por linha (limitado a " + singleLimit + " para segurança)"
-            ));
-
-            long startBatch = System.nanoTime();
-            int batchSize = CsvTransactionIngestor.DEFAULT_BATCH_SIZE;
-            for (int i = 0; i < batchSample.size(); i += batchSize) {
-                int end = Math.min(i + batchSize, batchSample.size());
-                repo.saveBatch(batchSample.subList(i, end));
-            }
-            long nsBatch = System.nanoTime() - startBatch;
-            results.add(BenchmarkResult.of(
-                    "db-insert", "Inserção em Batch (2.500/lote)", batchSample.size(), nsBatch,
-                    "addBatch + executeBatch + rewriteBatchedStatements=true + commit por lote"
-            ));
+            start = System.nanoTime();
+            repo.saveBatch(sample);
+            var batch = BenchmarkResult.of("db-insert", "Batch", sample.size(),
+                    System.nanoTime() - start, "Um executeBatch e um commit para o mesmo recorte");
+            table.checkAndReset(sample.size());
+            return List.of(single, batch);
         }
-
-        return results;
     }
+
+    public List<BenchmarkResult> runDuplicateBenchmark() throws SQLException {
+        var rows = loadOrFail(2);
+        if (rows.size() < 2 || rows.getFirst().nameOrig().equals(rows.getLast().nameOrig())) {
+            throw new IllegalArgumentException("As duas primeiras origens precisam ser diferentes");
+        }
+        var sample = List.of(rows.getFirst(), rows.getLast(), rows.getFirst());
+        try (var table = new BenchmarkTable(direct()); var pooled = pool(1)) {
+            table.requireUniqueOrigin();
+            var repo = table.writer(pooled);
+            return List.of(
+                    duplicateResult(table, "Inserção unitária", 2, () -> sample.forEach(repo::saveSingle)),
+                    duplicateResult(table, "Batch", 0, () -> repo.saveBatch(sample))
+            );
+        }
+    }
+
+    private BenchmarkResult duplicateResult(BenchmarkTable table, String variant, int expected, Runnable insert)
+            throws SQLException {
+        long start = System.nanoTime();
+        try {
+            insert.run();
+            throw new IllegalStateException("A terceira linha deveria violar o índice único");
+        } catch (RuntimeException e) {
+            if (!(e.getCause() instanceof SQLException sql) || sql.getErrorCode() != 1062) throw e;
+        }
+        long elapsed = System.nanoTime() - start;
+        long persisted = table.checkAndReset(expected);
+        return BenchmarkResult.of("duplicate", variant, persisted, elapsed, "Erro 1062 na terceira operação");
+    }
+
 
     /**
      * 5. Comparação de concorrência: Fluxo Sequencial vs Platform Threads vs Virtual Threads.
