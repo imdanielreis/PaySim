@@ -28,7 +28,11 @@ public class BenchmarkService {
     private final Path csvPath;
 
     public BenchmarkService() {
-        this.csvPath = resolveCsvPath();
+        this(resolveCsvPath());
+    }
+
+    public BenchmarkService(Path csvPath) {
+        this.csvPath = csvPath;
     }
 
     public Path getCsvPath() {
@@ -89,33 +93,39 @@ public class BenchmarkService {
      * 1. Comparação de leitura de CSV: while vs Stream vs Parallel Stream.
      */
     public List<BenchmarkResult> runCsvReadBenchmark(int limit) throws IOException {
-        List<BenchmarkResult> results = new ArrayList<>();
+        return readCsv(csvPath, limit);
+    }
 
+    public List<BenchmarkResult> runInvalidCsvBenchmark(int limit) throws IOException {
+        if (limit != 3 && limit != 5 && limit != 10) throw new IllegalArgumentException("Escolha 3, 5 ou 10");
+        return readCsv(Path.of("data", "paysim_with_bad_data.csv"), limit);
+    }
+
+    private List<BenchmarkResult> readCsv(Path csvPath, int limit) throws IOException {
         long startWhile = System.nanoTime();
         List<Transaction> whileList = ingestor.readWithWhile(csvPath, limit);
         long nsWhile = System.nanoTime() - startWhile;
-        results.add(BenchmarkResult.of(
-                "csv-read", "while (BufferedReader)", whileList.size(), nsWhile,
-                "Leitura imperativa com pré-alocação de ArrayList"
-        ));
 
         long startStream = System.nanoTime();
         List<Transaction> streamList = ingestor.readWithStream(csvPath, limit);
         long nsStream = System.nanoTime() - startStream;
-        results.add(BenchmarkResult.of(
-                "csv-read", "Stream Sequencial", streamList.size(), nsStream,
-                "BufferedReader.lines().skip(1).map().limit().toList()"
-        ));
 
         long startParallel = System.nanoTime();
         List<Transaction> parallelList = ingestor.readWithParallelStream(csvPath, limit);
         long nsParallel = System.nanoTime() - startParallel;
-        results.add(BenchmarkResult.of(
-                "csv-read", "Parallel Stream", parallelList.size(), nsParallel,
-                "Files.lines().parallel() - overhead de split em I/O sequencial"
-        ));
 
-        return results;
+        boolean same = whileList.equals(streamList) && whileList.equals(parallelList);
+        String category = same ? "csv-read" : "csv-divergent";
+        return List.of(
+                csvResult(category, "while (BufferedReader)", whileList, nsWhile, "Conta transações válidas"),
+                csvResult(category, "Stream Sequencial", streamList, nsStream, "Filtra antes do limit"),
+                csvResult(category, "Parallel Stream", parallelList, nsParallel, "Aplica limit antes de filtrar")
+        );
+    }
+
+    private BenchmarkResult csvResult(String category, String variant, List<Transaction> rows, long ns, String note) {
+        String last = rows.isEmpty() ? "—" : rows.getLast().nameOrig();
+        return BenchmarkResult.of(category, variant, rows.size(), ns, note + " · Última origem: " + last);
     }
 
     /**
