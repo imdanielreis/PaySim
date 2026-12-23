@@ -20,11 +20,6 @@ public class ArrayListTransactionRepository implements TransactionSearchReposito
     }
 
     @Override
-    public void save(Transaction transaction) {
-        transactions.add(transaction);
-    }
-
-    @Override
     public Optional<Transaction> findByName(String nameOrig) {
         for (int i = 0, n = transactions.size(); i < n; i++) {
             Transaction tx = transactions.get(i);

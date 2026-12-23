@@ -20,11 +20,6 @@ public class LinkedListTransactionRepository implements TransactionSearchReposit
     }
 
     @Override
-    public void save(Transaction transaction) {
-        transactions.add(transaction);
-    }
-
-    @Override
     public Optional<Transaction> findByName(String nameOrig) {
         for (Transaction tx : transactions) {
             if (tx.nameOrig().equals(nameOrig)) {

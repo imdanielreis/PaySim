@@ -26,11 +26,6 @@ public class MapTransactionRepository implements TransactionSearchRepository {
     }
 
     @Override
-    public void save(Transaction transaction) {
-        byOriginName.putIfAbsent(transaction.nameOrig(), transaction);
-    }
-
-    @Override
     public Optional<Transaction> findByName(String nameOrig) {
         return Optional.ofNullable(byOriginName.get(nameOrig));
     }
