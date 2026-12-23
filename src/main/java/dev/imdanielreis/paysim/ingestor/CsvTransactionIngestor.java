@@ -15,8 +15,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -124,14 +123,10 @@ public class CsvTransactionIngestor {
             Consumer<List<Transaction>> batchConsumer
     ) throws IOException {
         try (ExecutorService executor = Executors.newFixedThreadPool(poolSize)) {
-            return submitBatches(csvPath, limit, batchSize, executor, null, batchConsumer);
+            return submitBatches(csvPath, limit, batchSize, executor, poolSize, batchConsumer);
         }
     }
 
-    /**
-     * Lê o CSV em lotes e submete para Virtual Threads (Java 21+),
-     * usando Semaphore opcional para limitar pressão sobre o banco/recurso externo.
-     */
     public long processBatchesWithVirtualThreads(
             Path csvPath,
             int limit,
@@ -139,9 +134,8 @@ public class CsvTransactionIngestor {
             int maxConcurrent,
             Consumer<List<Transaction>> batchConsumer
     ) throws IOException {
-        Semaphore semaphore = maxConcurrent > 0 ? new Semaphore(maxConcurrent) : null;
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            return submitBatches(csvPath, limit, batchSize, executor, semaphore, batchConsumer);
+            return submitBatches(csvPath, limit, batchSize, executor, maxConcurrent, batchConsumer);
         }
     }
 
@@ -150,70 +144,48 @@ public class CsvTransactionIngestor {
             int limit,
             int batchSize,
             ExecutorService executor,
-            Semaphore semaphore,
+            int maxConcurrent,
             Consumer<List<Transaction>> batchConsumer
     ) throws IOException {
-        List<Future<Integer>> futures = new ArrayList<>();
-
+        if (maxConcurrent < 1 || batchSize < 1) {
+            throw new IllegalArgumentException("O limite de lotes e o tamanho do lote precisam ser positivos.");
+        }
+        var completed = new ExecutorCompletionService<Integer>(executor);
+        long processed = 0;
+        int pending = 0;
         try (BufferedReader reader = Files.newBufferedReader(csvPath)) {
-            reader.readLine(); // pula cabeçalho
-            List<String> batch = new ArrayList<>(batchSize);
-            String line;
-            int readCount = 0;
-
-            while (readCount < limit && (line = reader.readLine()) != null) {
-                batch.add(line);
-                readCount++;
-
-                if (batch.size() >= batchSize) {
-                    List<String> batchCopy = List.copyOf(batch);
-                    futures.add(executor.submit(() -> executeBatch(batchCopy, semaphore, batchConsumer)));
-                    batch.clear();
+            reader.readLine();
+            int read = 0;
+            while (read < limit) {
+                if (pending == maxConcurrent) {
+                    processed += completed.take().get();
+                    pending--;
                 }
+                var lines = new ArrayList<String>(batchSize);
+                while (read < limit && lines.size() < batchSize) {
+                    String line = reader.readLine();
+                    if (line == null) break;
+                    lines.add(line);
+                    read++;
+                }
+                if (lines.isEmpty()) break;
+                completed.submit(() -> {
+                    var parsed = parseBatch(lines);
+                    batchConsumer.accept(parsed);
+                    return parsed.size();
+                });
+                pending++;
             }
-
-            if (!batch.isEmpty()) {
-                List<String> lastBatch = List.copyOf(batch);
-                futures.add(executor.submit(() -> executeBatch(lastBatch, semaphore, batchConsumer)));
+            while (pending > 0) {
+                processed += completed.take().get();
+                pending--;
             }
-        }
-
-        long totalProcessed = 0;
-        for (Future<Integer> future : futures) {
-            try {
-                totalProcessed += future.get();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException("Processamento interrompido", e);
-            } catch (ExecutionException e) {
-                throw new RuntimeException("Falha em lote assíncrono: " + e.getCause().getMessage(), e.getCause());
-            }
-        }
-        return totalProcessed;
-    }
-
-    private int executeBatch(
-            List<String> lineBatch,
-            Semaphore semaphore,
-            Consumer<List<Transaction>> batchConsumer
-    ) {
-        List<Transaction> parsed = parseBatch(lineBatch);
-        if (semaphore == null) {
-            batchConsumer.accept(parsed);
-            return parsed.size();
-        }
-
-        try {
-            semaphore.acquire();
-            try {
-                batchConsumer.accept(parsed);
-                return parsed.size();
-            } finally {
-                semaphore.release();
-            }
+            return processed;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RuntimeException("Thread interrompida aguardando semáforo", e);
+            throw new IOException("Processamento interrompido", e);
+        } catch (ExecutionException e) {
+            throw new IOException("Falha ao processar lote", e.getCause());
         }
     }
 

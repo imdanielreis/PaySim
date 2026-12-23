@@ -89,8 +89,8 @@ public class Main {
         // begin Concorrência: Sequencial vs Platform Threads vs Virtual Threads
         /*
         boolean useMysql = false; // mude para true para gravar no MySQL
-        int semaphoreLimit = 80;
-        printResults("Concorrência", service.runConcurrencyBenchmark(limit, useMysql, semaphoreLimit));
+        int maxInFlight = 10;
+        printResults("Concorrência", service.runConcurrencyBenchmark(limit, useMysql, maxInFlight));
         */
         // end Concorrência
 
