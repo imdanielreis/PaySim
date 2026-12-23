@@ -1,6 +1,5 @@
 package dev.imdanielreis.paysim.benchmark;
 
-import dev.imdanielreis.paysim.database.ConnectionProvider;
 import dev.imdanielreis.paysim.database.BenchmarkTable;
 import dev.imdanielreis.paysim.database.DirectConnectionProvider;
 import dev.imdanielreis.paysim.database.PooledConnectionProvider;
@@ -20,7 +19,6 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public class BenchmarkService {
@@ -247,80 +245,59 @@ public class BenchmarkService {
         return BenchmarkResult.of("duplicate", variant, persisted, elapsed, "Erro 1062 na terceira operação");
     }
 
-
-    /**
-     * 5. Comparação de concorrência: Fluxo Sequencial vs Platform Threads vs Virtual Threads.
-     * Se useDatabase=true, grava no MySQL via pool; se false, simula I/O (latência de 5ms por lote)
-     * para demonstrar o comportamento mesmo sem Docker/MySQL ativo.
-     */
     public List<BenchmarkResult> runConcurrencyBenchmark(int limit, boolean useDatabase) throws Exception {
-        return runConcurrencyBenchmark(limit, useDatabase, useDatabase ? 80 : 140);
+        return runConcurrencyBenchmark(limit, useDatabase, 10);
     }
 
     public List<BenchmarkResult> runConcurrencyBenchmark(int limit, boolean useDatabase, int concurrencyLimit) throws Exception {
-        List<BenchmarkResult> results = new ArrayList<>();
-        int batchSize = CsvTransactionIngestor.DEFAULT_BATCH_SIZE;
-        int effectiveLimit = Math.max(1, concurrencyLimit);
-
-        if (useDatabase) {
-            try (ConnectionProvider pooled = new PooledConnectionProvider(
-                    TransactionJdbcRepository.DEFAULT_URL,
-                    TransactionJdbcRepository.DEFAULT_USER,
-                    TransactionJdbcRepository.DEFAULT_PASSWORD,
-                    effectiveLimit
-            )) {
-                var repo = new TransactionJdbcRepository(pooled);
-
-                long startSeq = System.nanoTime();
-                long seqCount = ingestor.processBatchesSequential(csvPath, limit, batchSize, repo::saveBatch);
-                long nsSeq = System.nanoTime() - startSeq;
-                results.add(BenchmarkResult.of("concurrency", "Fluxo Sequencial (1 thread)", seqCount, nsSeq,
-                        "Leitura e escrita síncrona em lote no MySQL"));
-
-                long startReal = System.nanoTime();
-                long realCount = ingestor.processBatchesWithPlatformThreads(csvPath, limit, batchSize, 10, repo::saveBatch);
-                long nsReal = System.nanoTime() - startReal;
-                results.add(BenchmarkResult.of("concurrency", "Platform Threads (Pool=10)", realCount, nsReal,
-                        "FixedThreadPool(10) concorrendo por conexões do pool JDBC (" + effectiveLimit + ")"));
-
-                long startVirtual = System.nanoTime();
-                long virtualCount = ingestor.processBatchesWithVirtualThreads(csvPath, limit, batchSize, effectiveLimit, repo::saveBatch);
-                long nsVirtual = System.nanoTime() - startVirtual;
-                results.add(BenchmarkResult.of("concurrency", "Virtual Threads (Semaphore=" + effectiveLimit + ")", virtualCount, nsVirtual,
-                        "VirtualThreadPerTaskExecutor limitado ao tamanho do pool JDBC (" + effectiveLimit + ")"));
-            }
-        } else {
-            // Simulação realista de I/O (ex: chamada HTTP/banco de 12ms por lote)
-            AtomicInteger batchesExecuted = new AtomicInteger();
-            java.util.function.Consumer<List<Transaction>> simulatedIo = batch -> {
+        if (concurrencyLimit < 1 || concurrencyLimit > 140) {
+            throw new IllegalArgumentException("Selecione de 1 a 140 lotes em voo.");
+        }
+        int batches = Math.ceilDiv(limit, CsvTransactionIngestor.DEFAULT_BATCH_SIZE);
+        int virtual = Math.min(concurrencyLimit, batches);
+        int platform = Math.min(10, batches);
+        if (!useDatabase) {
+            return measureBatches(limit, platform, virtual, batch -> {
                 try {
                     Thread.sleep(12);
-                    batchesExecuted.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Simulação interrompida", e);
                 }
-            };
-
-            long startSeq = System.nanoTime();
-            long seqCount = ingestor.processBatchesSequential(csvPath, limit, batchSize, simulatedIo);
-            long nsSeq = System.nanoTime() - startSeq;
-            results.add(BenchmarkResult.of("concurrency", "Fluxo Sequencial (1 thread)", seqCount, nsSeq,
-                    "I/O simulado (12ms/lote) executado 1 lote por vez"));
-
-            long startReal = System.nanoTime();
-            long realCount = ingestor.processBatchesWithPlatformThreads(csvPath, limit, batchSize, 10, simulatedIo);
-            long nsReal = System.nanoTime() - startReal;
-            results.add(BenchmarkResult.of("concurrency", "Platform Threads (Pool=10)", realCount, nsReal,
-                    "FixedThreadPool(10) com I/O simulado (12ms/lote)"));
-
-            long startVirtual = System.nanoTime();
-            long virtualCount = ingestor.processBatchesWithVirtualThreads(csvPath, limit, batchSize, effectiveLimit, simulatedIo);
-            long nsVirtual = System.nanoTime() - startVirtual;
-            results.add(BenchmarkResult.of("concurrency", "Virtual Threads (Semaphore=" + effectiveLimit + ")", virtualCount, nsVirtual,
-                    "VirtualThreadPerTaskExecutor escalando I/O bloqueante com Semaphore(" + effectiveLimit + ")"));
+            }, null);
         }
+        try (var table = new BenchmarkTable(direct()); var pooled = pool(Math.max(platform, virtual))) {
+            return measureBatches(limit, platform, virtual, table.writer(pooled)::saveBatch, table);
+        }
+    }
 
-        return results;
+    private List<BenchmarkResult> measureBatches(int limit, int platform, int virtual,
+            Consumer<List<Transaction>> consumer, BenchmarkTable table) throws Exception {
+        int size = CsvTransactionIngestor.DEFAULT_BATCH_SIZE;
+        int connections = Math.max(platform, virtual);
+        String note = table == null ? "I/O simulado de 12 ms por lote"
+                : "MySQL · pool compartilhado de " + connections + (connections == 1 ? " conexão" : " conexões");
+        long start = System.nanoTime();
+        long expected = ingestor.processBatchesSequential(csvPath, limit, size, consumer);
+        var sequential = BenchmarkResult.of("concurrency", "Sequencial", expected, System.nanoTime() - start, note);
+        if (table != null) table.checkAndReset(expected);
+
+        start = System.nanoTime();
+        long fixedCount = ingestor.processBatchesWithPlatformThreads(csvPath, limit, size, platform, consumer);
+        var fixed = BenchmarkResult.of("concurrency", "Platform Threads (até " + platform + ")", fixedCount,
+                System.nanoTime() - start, note);
+        if (table != null) table.checkAndReset(expected);
+
+        start = System.nanoTime();
+        long virtualCount = ingestor.processBatchesWithVirtualThreads(csvPath, limit, size, virtual, consumer);
+        var light = BenchmarkResult.of("concurrency", "Virtual Threads (até " + virtual + ")", virtualCount,
+                System.nanoTime() - start, note);
+        if (table != null) table.checkAndReset(expected);
+
+        if (fixedCount != expected || virtualCount != expected) {
+            throw new IllegalStateException("As estratégias processaram volumes diferentes");
+        }
+        return List.of(sequential, fixed, light);
     }
 
     private List<Transaction> loadOrFail(int limit) {
