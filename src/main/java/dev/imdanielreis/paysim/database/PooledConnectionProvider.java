@@ -1,6 +1,8 @@
 package dev.imdanielreis.paysim.database;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -16,17 +18,24 @@ public class PooledConnectionProvider implements ConnectionProvider {
 
     private final BlockingQueue<Connection> pool;
     private final int maxSize;
+    private volatile boolean closed;
 
     public PooledConnectionProvider(String url, String user, String password, int maxSize) throws SQLException {
         this.maxSize = maxSize;
         this.pool = new ArrayBlockingQueue<>(maxSize);
-        for (int i = 0; i < maxSize; i++) {
-            pool.add(DriverManager.getConnection(url, user, password));
+        try {
+            for (int i = 0; i < maxSize; i++) {
+                pool.add(DriverManager.getConnection(url, user, password));
+            }
+        } catch (SQLException e) {
+            close();
+            throw e;
         }
     }
 
     @Override
     public Connection getConnection() throws SQLException {
+        if (closed) throw new SQLException("Pool fechado");
         try {
             Connection realConn = pool.poll(10, TimeUnit.SECONDS);
             if (realConn == null) {
@@ -40,21 +49,44 @@ public class PooledConnectionProvider implements ConnectionProvider {
     }
 
     private Connection wrapConnection(Connection realConn) {
+        var returned = new AtomicBoolean();
         return (Connection) Proxy.newProxyInstance(
-                Connection.class.getClassLoader(),
-                new Class<?>[]{Connection.class},
+                Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
                 (proxy, method, args) -> {
-                    if ("close".equals(method.getName())) {
-                        // Garante autoCommit limpo ao devolver ao pool
-                        if (!realConn.getAutoCommit()) {
-                            realConn.setAutoCommit(true);
-                        }
-                        pool.offer(realConn);
+                    if (method.getName().equals("close")) {
+                        if (returned.compareAndSet(false, true)) release(realConn);
                         return null;
                     }
-                    return method.invoke(realConn, args);
-                }
-        );
+                    if (returned.get()) {
+                        if (method.getName().equals("isClosed")) return true;
+                        throw new SQLException("Conexão já devolvida ao pool");
+                    }
+                    try {
+                        return method.invoke(realConn, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
+    private void release(Connection realConn) throws SQLException {
+        try {
+            if (!realConn.getAutoCommit()) {
+                realConn.rollback();
+                realConn.setAutoCommit(true);
+            }
+            synchronized (this) {
+                if (!closed && pool.offer(realConn)) return;
+            }
+        } catch (SQLException failure) {
+            try {
+                realConn.close();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
+        realConn.close();
     }
 
     @Override
@@ -63,13 +95,14 @@ public class PooledConnectionProvider implements ConnectionProvider {
     }
 
     @Override
-    public void close() {
-        for (Connection conn : pool) {
+    public synchronized void close() {
+        closed = true;
+        Connection conn;
+        while ((conn = pool.poll()) != null) {
             try {
                 conn.close();
             } catch (SQLException ignored) {
             }
         }
-        pool.clear();
     }
 }
