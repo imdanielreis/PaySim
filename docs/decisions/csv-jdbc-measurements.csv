@@ -1,0 +1,61 @@
+experiment,limit,round,variant,items,setup_ms,duration_ms
+csv-read,1000,0,"while (BufferedReader)",1000,0.000000,15.583500
+csv-read,1000,0,"Stream Sequencial",1000,0.000000,3.739917
+csv-read,1000,0,"Parallel Stream",1000,0.000000,739.852708
+csv-read,1000,1,"while (BufferedReader)",1000,0.000000,0.978458
+csv-read,1000,1,"Stream Sequencial",1000,0.000000,0.724583
+csv-read,1000,1,"Parallel Stream",1000,0.000000,249.310625
+csv-read,1000,2,"while (BufferedReader)",1000,0.000000,1.378208
+csv-read,1000,2,"Stream Sequencial",1000,0.000000,1.606916
+csv-read,1000,2,"Parallel Stream",1000,0.000000,329.059625
+csv-read,1000,3,"while (BufferedReader)",1000,0.000000,0.807750
+csv-read,1000,3,"Stream Sequencial",1000,0.000000,2.086875
+csv-read,1000,3,"Parallel Stream",1000,0.000000,409.426667
+csv-read,1000,4,"while (BufferedReader)",1000,0.000000,1.495083
+csv-read,1000,4,"Stream Sequencial",1000,0.000000,0.668875
+csv-read,1000,4,"Parallel Stream",1000,0.000000,330.266458
+csv-read,1000,5,"while (BufferedReader)",1000,0.000000,1.008292
+csv-read,1000,5,"Stream Sequencial",1000,0.000000,1.012708
+csv-read,1000,5,"Parallel Stream",1000,0.000000,213.164584
+csv-read,100000,0,"while (BufferedReader)",100000,0.000000,49.377166
+csv-read,100000,0,"Stream Sequencial",100000,0.000000,36.192000
+csv-read,100000,0,"Parallel Stream",100000,0.000000,195.478750
+csv-read,100000,1,"while (BufferedReader)",100000,0.000000,36.490583
+csv-read,100000,1,"Stream Sequencial",100000,0.000000,34.464583
+csv-read,100000,1,"Parallel Stream",100000,0.000000,148.738583
+csv-read,100000,2,"while (BufferedReader)",100000,0.000000,43.492167
+csv-read,100000,2,"Stream Sequencial",100000,0.000000,39.561291
+csv-read,100000,2,"Parallel Stream",100000,0.000000,144.752833
+csv-read,100000,3,"while (BufferedReader)",100000,0.000000,30.428916
+csv-read,100000,3,"Stream Sequencial",100000,0.000000,32.454959
+csv-read,100000,3,"Parallel Stream",100000,0.000000,182.207125
+csv-read,100000,4,"while (BufferedReader)",100000,0.000000,29.000209
+csv-read,100000,4,"Stream Sequencial",100000,0.000000,27.673834
+csv-read,100000,4,"Parallel Stream",100000,0.000000,174.728958
+csv-read,100000,5,"while (BufferedReader)",100000,0.000000,47.876000
+csv-read,100000,5,"Stream Sequencial",100000,0.000000,31.208708
+csv-read,100000,5,"Parallel Stream",100000,0.000000,272.827917
+db-connection,1000,0,"Conexão direta",1000,0.000000,2229.738834
+db-connection,1000,0,"Pool JDBC",1000,18.257875,654.233417
+db-connection,1000,1,"Conexão direta",1000,0.000000,1999.374750
+db-connection,1000,1,"Pool JDBC",1000,9.534167,635.175667
+db-connection,1000,2,"Conexão direta",1000,0.000000,2107.038458
+db-connection,1000,2,"Pool JDBC",1000,15.983000,626.147625
+db-connection,1000,3,"Conexão direta",1000,0.000000,2246.399666
+db-connection,1000,3,"Pool JDBC",1000,11.910250,560.752916
+db-connection,1000,4,"Conexão direta",1000,0.000000,2466.267000
+db-connection,1000,4,"Pool JDBC",1000,11.343583,616.319833
+db-connection,1000,5,"Conexão direta",1000,0.000000,2371.319125
+db-connection,1000,5,"Pool JDBC",1000,16.814750,615.450916
+db-insert,1000,0,"Inserção unitária",1000,0.000000,599.448500
+db-insert,1000,0,"Batch",1000,0.000000,35.149208
+db-insert,1000,1,"Inserção unitária",1000,0.000000,617.319708
+db-insert,1000,1,"Batch",1000,0.000000,15.856875
+db-insert,1000,2,"Inserção unitária",1000,0.000000,651.685500
+db-insert,1000,2,"Batch",1000,0.000000,22.622334
+db-insert,1000,3,"Inserção unitária",1000,0.000000,779.115458
+db-insert,1000,3,"Batch",1000,0.000000,26.172083
+db-insert,1000,4,"Inserção unitária",1000,0.000000,1536.944292
+db-insert,1000,4,"Batch",1000,0.000000,26.065833
+db-insert,1000,5,"Inserção unitária",1000,0.000000,1076.537083
+db-insert,1000,5,"Batch",1000,0.000000,21.872750
