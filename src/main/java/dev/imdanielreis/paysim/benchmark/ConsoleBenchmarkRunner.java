@@ -19,8 +19,8 @@ public class ConsoleBenchmarkRunner {
     private static void printGroup(String title, List<BenchmarkResult> results) {
         System.out.println("\n--- " + title + " ---");
         for (BenchmarkResult r : results) {
-            System.out.printf("  %-35s | %9.2f ms | %12.0f ops/s | %s%n",
-                    r.variant(), r.durationMs(), r.throughputPerSec(), r.details());
+            System.out.printf("  %-35s | %9.2f ms | %12.0f ops/s | montagem %.3f ms | %s%n",
+                    r.variant(), r.durationMs(), r.throughputPerSec(), r.setupMs(), r.details());
         }
     }
 }
